@@ -10,6 +10,22 @@ import authMiddleware from "../middlewares/authMiddleware.js";
 
 const router = Router();
 
+// Recuperação de senha não exige sessão autenticada.
+router.post(
+    "/forgot-password",
+    (req, res) => authController.solicitarRedefinicao(req, res)
+);
+
+router.post(
+    "/reset-password",
+    (req, res) => authController.redefinirSenha(req, res)
+);
+
+router.post(
+    "/reset-password-code",
+    (req, res) => authController.redefinirSenhaComCodigo(req, res)
+);
+
 // POST - Login público.
 // Não exige token, pois é utilizado
 // para iniciar a sessão.

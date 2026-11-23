@@ -56,6 +56,13 @@ router.put(
     (req, res) => usuarioController.atualizar(req, res)
 );
 
+// DELETE - Remover Gestor. A remoção é lógica e mantém o histórico.
+router.delete(
+    "/:id",
+    perfilMiddleware("Administrador"),
+    (req, res) => usuarioController.excluir(req, res)
+);
+
 // PATCH - Ativar ou inativar usuário.
 router.patch(
     "/:id/status",
@@ -102,6 +109,12 @@ router.patch(
      perfilMiddleware("Administrador"),
      (req, res) =>
          usuarioController.listarLocaisAutorizados(req, res)
+ );
+
+ router.put(
+     "/:idUsuario/locais",
+     perfilMiddleware("Administrador"),
+     (req, res) => usuarioController.sincronizarLocais(req, res)
  );
 
 

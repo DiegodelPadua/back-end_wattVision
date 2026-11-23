@@ -1,8 +1,12 @@
 
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
 
 import usuarioRepository from "../database/monitoramento/usuarioRepository.js";
+import emailService from "./emailService.js";
+
+const codigosRedefinicao = new Map();
 
 // ==========================================
 // WATT VISION - SERVICE DE AUTENTICAÇÃO
@@ -18,6 +22,14 @@ import usuarioRepository from "../database/monitoramento/usuarioRepository.js";
 // ==========================================
 
 class AuthService {
+
+    validarSenhaRedefinicao(senha) {
+        if (typeof senha !== "string" || senha.length < 8 || senha.length > 72) {
+            throw this.criarErro("A senha deve conter entre 8 e 72 caracteres.");
+        }
+
+        return senha;
+    }
 
     // ======================================
     // PADRONIZAR ERROS
@@ -151,6 +163,98 @@ class AuthService {
                 status: usuario.status
             }
         };
+    }
+
+    async solicitarRedefinicao(email) {
+        if (typeof email !== "string" || !email.trim()) {
+            throw this.criarErro("E-mail obrigatório.");
+        }
+
+        const emailFormatado = email.trim().toLowerCase();
+        const usuario = await usuarioRepository.buscarPorEmail(emailFormatado);
+
+        if (usuario?.status === "Ativo") {
+            const codigo = String(crypto.randomInt(100000, 1000000));
+            const codigoHash = await bcrypt.hash(codigo, 10);
+            codigosRedefinicao.set(emailFormatado, {
+                idUsuario: usuario.id,
+                codigoHash,
+                expiraEm: Date.now() + 15 * 60 * 1000
+            });
+
+            await emailService.enviarCodigoRedefinicao({
+                destinatario: usuario.email,
+                nome: usuario.nome,
+                codigo
+            });
+        }
+
+        return "Se o e-mail estiver cadastrado, você receberá um código para redefinir a senha.";
+    }
+
+    async redefinirSenhaComCodigo(email, codigo, novaSenha) {
+        if (typeof email !== "string" || !email.trim()) {
+            throw this.criarErro("E-mail obrigatório.");
+        }
+
+        if (typeof codigo !== "string" || !/^\d{6}$/.test(codigo.trim())) {
+            throw this.criarErro("Informe o código de 6 dígitos recebido por e-mail.");
+        }
+
+        const senhaValidada = this.validarSenhaRedefinicao(novaSenha);
+        const emailFormatado = email.trim().toLowerCase();
+        const recuperacao = codigosRedefinicao.get(emailFormatado);
+
+        if (!recuperacao || recuperacao.expiraEm < Date.now()) {
+            codigosRedefinicao.delete(emailFormatado);
+            throw this.criarErro("O código é inválido ou expirou.", 401);
+        }
+
+        const codigoCorreto = await bcrypt.compare(codigo.trim(), recuperacao.codigoHash);
+        if (!codigoCorreto) {
+            throw this.criarErro("O código informado está incorreto.", 401);
+        }
+
+        const usuario = await usuarioRepository.buscarPorId(recuperacao.idUsuario);
+        if (!usuario || usuario.status !== "Ativo") {
+            throw this.criarErro("Usuário não encontrado ou inativo.", 404);
+        }
+
+        const senhaHash = await bcrypt.hash(senhaValidada, 12);
+        await usuarioRepository.atualizarSenha(usuario.id, senhaHash);
+        codigosRedefinicao.delete(emailFormatado);
+    }
+
+    async redefinirSenhaComToken(token, novaSenha) {
+        if (typeof token !== "string" || !token) {
+            throw this.criarErro("Token de redefinição inválido.", 400);
+        }
+
+        const senhaValidada = this.validarSenhaRedefinicao(novaSenha);
+        const chaveJwt = process.env.JWT_SECRET;
+
+        if (!chaveJwt || chaveJwt.length < 32) {
+            throw this.criarErro("Configuração de autenticação indisponível.", 500);
+        }
+
+        let dadosToken;
+        try {
+            dadosToken = jwt.verify(token, chaveJwt, { algorithms: ["HS256"] });
+        } catch {
+            throw this.criarErro("O link de redefinição é inválido ou expirou.", 401);
+        }
+
+        if (dadosToken.finalidade !== "redefinicao_senha") {
+            throw this.criarErro("Token de redefinição inválido.", 401);
+        }
+
+        const usuario = await usuarioRepository.buscarPorId(dadosToken.id);
+        if (!usuario || usuario.status !== "Ativo") {
+            throw this.criarErro("Usuário não encontrado ou inativo.", 404);
+        }
+
+        const senhaHash = await bcrypt.hash(senhaValidada, 12);
+        await usuarioRepository.atualizarSenha(usuario.id, senhaHash);
     }
 }
 

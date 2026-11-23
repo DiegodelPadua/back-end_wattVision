@@ -219,6 +219,18 @@ class UsuarioRepository {
         return resultado.affectedRows > 0;
     }
 
+    // Remove logicamente o usuário, preservando o histórico e os vínculos.
+    async excluir(id) {
+        const [resultado] = await database.query(
+            `UPDATE tbl_usuario
+             SET status = 'Inativo'
+             WHERE id = ?`,
+            [id]
+        );
+
+        return resultado.affectedRows > 0;
+    }
+
     // Atualiza somente o hash da senha.
     async atualizarSenha(id, senhaHash) {
         const [resultado] = await database.query(
@@ -278,6 +290,49 @@ class UsuarioRepository {
         );
 
         return locais;
+    }
+
+    // Substitui, de forma atômica, os locais autorizados de um Gestor.
+    async sincronizarLocais(idUsuario, idEmpresa, idsLocais) {
+        const conexao = await database.getConnection();
+
+        try {
+            await conexao.beginTransaction();
+
+            const [locais] = await conexao.query(
+                `SELECT id FROM tbl_local
+                 WHERE id_empresa = ?
+                   AND id IN (?)`,
+                [idEmpresa, idsLocais.length ? idsLocais : [0]]
+            );
+
+            if (locais.length !== idsLocais.length) {
+                const erro = new Error("Um ou mais locais não pertencem à empresa do usuário.");
+                erro.status = 400;
+                throw erro;
+            }
+
+            await conexao.query(
+                "DELETE FROM tbl_usuario_local WHERE id_usuario = ?",
+                [idUsuario]
+            );
+
+            if (idsLocais.length) {
+                await conexao.query(
+                    `INSERT INTO tbl_usuario_local (id_usuario, id_local)
+                     VALUES ${idsLocais.map(() => "(?, ?)").join(", ")}`,
+                    idsLocais.flatMap((idLocal) => [idUsuario, idLocal])
+                );
+            }
+
+            await conexao.commit();
+            return this.listarLocaisAutorizados(idUsuario);
+        } catch (erro) {
+            await conexao.rollback();
+            throw erro;
+        } finally {
+            conexao.release();
+        }
     }
 
 

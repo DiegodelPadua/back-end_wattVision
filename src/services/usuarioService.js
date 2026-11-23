@@ -367,6 +367,24 @@ class UsuarioService {
         );
     }
 
+    // Remove logicamente um Gestor sem apagar seu histórico do banco.
+    async excluir(id, idUsuarioAtual) {
+        const idValidado = this.validarId(id, "Usuário");
+        const usuarioAtualId = this.validarId(idUsuarioAtual, "Usuário autenticado");
+        const usuario = await this.buscarPorId(idValidado);
+
+        if (idValidado === usuarioAtualId) {
+            throw this.criarErro("O usuário administrador não pode excluir a própria conta.", 400);
+        }
+
+        if (usuario.perfil !== "Gestor") {
+            throw this.criarErro("Somente usuários Gestor podem ser excluídos por esta ação.", 403);
+        }
+
+        await usuarioRepository.excluir(idValidado);
+        return usuarioRepository.buscarPorId(idValidado);
+    }
+
     // ======================================
     // PATCH - ALTERAR A PRÓPRIA SENHA
     // ======================================
@@ -490,6 +508,27 @@ class UsuarioService {
             );
 
         return locais;
+    }
+
+    async sincronizarLocais(idUsuario, idsLocais) {
+        const idUsuarioValidado = this.validarId(idUsuario, "Usuário");
+        const usuario = await this.buscarPorId(idUsuarioValidado);
+
+        if (usuario.perfil !== "Gestor") {
+            throw this.criarErro("Somente Gestores podem receber autorizações por local.", 403);
+        }
+
+        if (!Array.isArray(idsLocais)) {
+            throw this.criarErro("Informe uma lista de locais.");
+        }
+
+        const idsNormalizados = [...new Set(idsLocais.map((id) => this.validarId(id, "Local")))];
+
+        return usuarioRepository.sincronizarLocais(
+            idUsuarioValidado,
+            usuario.id_empresa,
+            idsNormalizados
+        );
     }
 
 

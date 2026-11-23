@@ -199,6 +199,26 @@ class UsuarioController {
     }
 
     // ======================================
+    // DELETE - REMOVER GESTOR
+    // ======================================
+    async excluir(req, res) {
+        try {
+            const usuario = await usuarioService.excluir(
+                req.params.id,
+                req.usuario.id
+            );
+
+            return res.status(200).json({
+                sucesso: true,
+                mensagem: "Usuário removido com sucesso.",
+                dados: usuario
+            });
+        } catch (erro) {
+            return this.tratarErro(erro, res, "Erro ao remover usuário");
+        }
+    }
+
+    // ======================================
     // PATCH - ALTERAR A PRÓPRIA SENHA
     // ======================================
     async alterarMinhaSenha(req, res) {
@@ -295,6 +315,23 @@ class UsuarioController {
                 sucesso: false,
                 mensagem: erro.message
             });
+        }
+    }
+
+    async sincronizarLocais(req, res) {
+        try {
+            const locais = await usuarioService.sincronizarLocais(
+                req.params.idUsuario,
+                req.body?.ids_locais
+            );
+
+            return res.status(200).json({
+                sucesso: true,
+                mensagem: "Locais autorizados atualizados com sucesso.",
+                dados: locais
+            });
+        } catch (erro) {
+            return this.tratarErro(erro, res, "Erro ao atualizar locais autorizados");
         }
     }
 

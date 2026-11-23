@@ -71,6 +71,63 @@ class AuthController {
             });
         }
     }
+
+    async solicitarRedefinicao(req, res) {
+        try {
+            const mensagem = await authService.solicitarRedefinicao(req.body?.email);
+            return res.status(200).json({ sucesso: true, mensagem });
+        } catch (erro) {
+            console.error("[AUTH] Erro ao solicitar redefinição:", erro.message);
+            const status = Number.isInteger(erro.status) ? erro.status : 500;
+            return res.status(status).json({
+                sucesso: false,
+                mensagem: status === 500 ? "Não foi possível solicitar a redefinição." : erro.message
+            });
+        }
+    }
+
+    async redefinirSenha(req, res) {
+        try {
+            await authService.redefinirSenhaComToken(
+                req.body?.token,
+                req.body?.novaSenha
+            );
+
+            return res.status(200).json({
+                sucesso: true,
+                mensagem: "Senha redefinida com sucesso."
+            });
+        } catch (erro) {
+            console.error("[AUTH] Erro ao redefinir senha:", erro.message);
+            const status = Number.isInteger(erro.status) ? erro.status : 500;
+            return res.status(status).json({
+                sucesso: false,
+                mensagem: status === 500 ? "Não foi possível redefinir a senha." : erro.message
+            });
+        }
+    }
+
+    async redefinirSenhaComCodigo(req, res) {
+        try {
+            await authService.redefinirSenhaComCodigo(
+                req.body?.email,
+                req.body?.codigo,
+                req.body?.novaSenha
+            );
+
+            return res.status(200).json({
+                sucesso: true,
+                mensagem: "Senha redefinida com sucesso."
+            });
+        } catch (erro) {
+            console.error("[AUTH] Erro ao redefinir senha com código:", erro.message);
+            const status = Number.isInteger(erro.status) ? erro.status : 500;
+            return res.status(status).json({
+                sucesso: false,
+                mensagem: status === 500 ? "Não foi possível redefinir a senha." : erro.message
+            });
+        }
+    }
 }
 
 export default new AuthController();
