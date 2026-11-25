@@ -670,6 +670,383 @@ class MedicaoService {
             moeda: "BRL"
         };
     }
+
+        // ==========================================
+    // CALCULAR INDICADORES ENERGÉTICOS
+    // ==========================================
+    // Centraliza os cálculos utilizados pelos
+    // seis cards energéticos do dashboard.
+
+    async calcularIndicadores(inicio, fim, filtros = {}) {
+
+        // Valida o período solicitado.
+        if (
+            !validarData(inicio) ||
+            !validarData(fim) ||
+            inicio > fim
+        ) {
+            throw criarErro(
+                "Informe datas válidas no formato YYYY-MM-DD."
+            );
+        }
+
+        // Valida o identificador do PZEM, quando informado.
+        if (filtros.id_pzem != null) {
+            filtros.id_pzem = validarId(
+                filtros.id_pzem,
+                "ID do PZEM"
+            );
+        }
+
+        // Consulta as medições do período.
+        const medicoes =
+            await medicaoRepository.buscarMedicoesParaIndicadores(
+                inicio,
+                fim,
+                filtros
+            );
+
+        // Agrupa as medições por sensor.
+        const grupos = new Map();
+
+        for (const medicao of medicoes) {
+
+            const id = medicao.id_pzem;
+
+            if (!grupos.has(id)) {
+                grupos.set(id, []);
+            }
+
+            grupos.get(id).push(medicao);
+        }
+
+        // Retorno padrão quando não existem dados suficientes.
+        const resultado = {
+            inicio,
+            fim,
+            quantidade_medicoes: medicoes.length,
+            consumo_total_kwh: null,
+            consumo_medio_kw: null,
+            pico_consumo_kw: null,
+            maior_consumo: null,
+            custo_estimado: null,
+            variacao_percentual: null,
+            moeda: "BRL"
+        };
+
+        if (grupos.size === 0) {
+            return resultado;
+        }
+
+        // Verifica possíveis sobreposições de medição.
+        // Nesta versão, não soma sensores do mesmo local,
+        // evitando apresentar um total potencialmente duplicado.
+        const locais = new Set();
+
+        for (const leituras of grupos.values()) {
+
+            const local = leituras[0].id_local;
+
+            if (
+                local == null ||
+                locais.has(local) ||
+                leituras.some(m =>
+                    m.id_local !== local ||
+                    m.id_ponto_medicao !==
+                        leituras[0].id_ponto_medicao
+                )
+            ) {
+                throw criarErro(
+                    "Existem pontos com abrangência ambígua. " +
+                    "Selecione um PZEM específico.",
+                    422
+                );
+            }
+
+            locais.add(local);
+        }
+
+        // Variáveis utilizadas nos cálculos.
+        let consumoTotal = 0;
+        let potenciaMedia = 0;
+        let custoTotal = 0;
+        let custoDisponivel = true;
+        let maiorConsumo = null;
+
+        // Agrupa potências registradas no mesmo horário.
+        const potenciasPorHorario = new Map();
+
+        // Calcula o consumo individual de cada sensor.
+        for (const [id, leituras] of grupos) {
+
+            if (leituras.length < 2) {
+                return resultado;
+            }
+
+            let consumo = 0;
+
+            for (let i = 1; i < leituras.length; i++) {
+
+                const anterior = Number(
+                    leituras[i - 1].energia_acumulada
+                );
+
+                const atual = Number(
+                    leituras[i].energia_acumulada
+                );
+
+                // Impede cálculos com contadores inválidos.
+                if (
+                    !Number.isFinite(anterior) ||
+                    !Number.isFinite(atual) ||
+                    anterior < 0 ||
+                    atual < anterior
+                ) {
+                    throw criarErro(
+                        "Contador de energia inconsistente.",
+                        422
+                    );
+                }
+
+                consumo += atual - anterior;
+            }
+
+            consumoTotal += consumo;
+
+            // Calcula a potência média no intervalo medido.
+            const primeira = new Date(
+                String(leituras[0].data_hora).replace(" ", "T")
+            );
+
+            const ultima = new Date(
+                String(
+                    leituras[leituras.length - 1].data_hora
+                ).replace(" ", "T")
+            );
+
+            const horas = (ultima - primeira) / 3600000;
+
+            if (!Number.isFinite(horas) || horas <= 0) {
+                return resultado;
+            }
+
+            potenciaMedia += consumo / horas;
+
+            // Identifica o ponto com maior consumo.
+            if (
+                maiorConsumo === null ||
+                consumo > maiorConsumo.consumo_kwh
+            ) {
+                maiorConsumo = {
+                    id_pzem: id,
+                    id_ponto_medicao:
+                        leituras[0].id_ponto_medicao,
+                    nome: leituras[0].ponto_medicao,
+                    consumo_kwh: consumo
+                };
+            }
+
+            // Consulta a tarifa aplicável ao sensor.
+            const tarifas =
+                await medicaoRepository.buscarTarifaParaPeriodo(
+                    id,
+                    inicio,
+                    fim
+                );
+
+            if (
+                tarifas.length === 1 &&
+                tarifas[0].valor_kwh != null &&
+                Number.isFinite(Number(tarifas[0].valor_kwh)) &&
+                Number(tarifas[0].valor_kwh) >= 0
+            ) {
+                custoTotal +=
+                    consumo * Number(tarifas[0].valor_kwh);
+            } else {
+                custoDisponivel = false;
+            }
+
+            // Organiza as potências simultâneas.
+            for (const leitura of leituras) {
+
+                const horario = String(leitura.data_hora);
+
+                if (!potenciasPorHorario.has(horario)) {
+                    potenciasPorHorario.set(
+                        horario,
+                        new Map()
+                    );
+                }
+
+                potenciasPorHorario.get(horario).set(
+                    id,
+                    Number(leitura.potencia_ativa) / 1000
+                );
+            }
+        }
+
+        // Identifica o pico de potência simultânea.
+        let pico = null;
+
+        for (const potencias of potenciasPorHorario.values()) {
+
+            // Considera somente horários com todos os sensores.
+            if (potencias.size !== grupos.size) {
+                continue;
+            }
+
+            const valores = [...potencias.values()];
+
+            if (valores.some(v => !Number.isFinite(v) || v < 0)) {
+                continue;
+            }
+
+            const total = valores.reduce(
+                (soma, valor) => soma + valor,
+                0
+            );
+
+            if (pico === null || total > pico) {
+                pico = total;
+            }
+        }
+
+        // ======================================
+        // VARIAÇÃO EM RELAÇÃO AO PERÍODO ANTERIOR
+        // ======================================
+
+        const dataInicio = new Date(inicio + "T00:00:00Z");
+        const dataFim = new Date(fim + "T00:00:00Z");
+
+        const dias =
+            Math.round((dataFim - dataInicio) / 86400000) + 1;
+
+        const inicioAnterior = new Date(
+            dataInicio.getTime() - dias * 86400000
+        ).toISOString().slice(0, 10);
+
+        const fimAnterior = new Date(
+            dataInicio.getTime() - 86400000
+        ).toISOString().slice(0, 10);
+
+        const anteriores =
+            await medicaoRepository.buscarMedicoesParaIndicadores(
+                inicioAnterior,
+                fimAnterior,
+                filtros
+            );
+
+        let consumoAtualComparavel = 0;
+        let consumoAnterior = 0;
+        let comparacaoValida = true;
+
+        // Compara os mesmos sensores e horários equivalentes.
+        for (const [id, leituras] of grupos) {
+
+            const deslocamento = dias * 86400000;
+
+            const converterData = valor =>
+                new Date(
+                    String(valor).replace(" ", "T")
+                ).getTime();
+
+            const limiteInicial =
+                converterData(leituras[0].data_hora) -
+                deslocamento;
+
+            const limiteFinal =
+                converterData(
+                    leituras[leituras.length - 1].data_hora
+                ) - deslocamento;
+
+            const historico = anteriores.filter(m =>
+                m.id_pzem === id &&
+                m.id_ponto_medicao ===
+                    leituras[0].id_ponto_medicao &&
+                converterData(m.data_hora) >= limiteInicial &&
+                converterData(m.data_hora) <= limiteFinal
+            );
+
+            // Exige cobertura equivalente para a comparação.
+            if (
+                historico.length < 2 ||
+                converterData(historico[0].data_hora) !==
+                    limiteInicial ||
+                converterData(
+                    historico[historico.length - 1].data_hora
+                ) !== limiteFinal
+            ) {
+                comparacaoValida = false;
+                break;
+            }
+
+            for (let i = 1; i < historico.length; i++) {
+
+                const anterior =
+                    Number(historico[i - 1].energia_acumulada);
+
+                const atual =
+                    Number(historico[i].energia_acumulada);
+
+                if (
+                    !Number.isFinite(anterior) ||
+                    !Number.isFinite(atual) ||
+                    anterior < 0 ||
+                    atual < anterior
+                ) {
+                    comparacaoValida = false;
+                    break;
+                }
+
+                consumoAnterior += atual - anterior;
+            }
+
+            consumoAtualComparavel +=
+                Number(
+                    leituras[leituras.length - 1].energia_acumulada
+                ) -
+                Number(leituras[0].energia_acumulada);
+        }
+
+        // Calcula a variação percentual.
+        if (comparacaoValida && consumoAnterior > 0) {
+
+            resultado.variacao_percentual = Number(
+                (
+                    (consumoAtualComparavel - consumoAnterior) /
+                    consumoAnterior * 100
+                ).toFixed(2)
+            );
+        }
+
+        // ======================================
+        // RETORNO DOS INDICADORES
+        // ======================================
+
+        resultado.consumo_total_kwh =
+            Number(consumoTotal.toFixed(3));
+
+        resultado.consumo_medio_kw =
+            Number(potenciaMedia.toFixed(3));
+
+        resultado.pico_consumo_kw =
+            pico === null ? null : Number(pico.toFixed(3));
+
+        resultado.maior_consumo = maiorConsumo
+            ? {
+                ...maiorConsumo,
+                consumo_kwh: Number(
+                    maiorConsumo.consumo_kwh.toFixed(3)
+                )
+            }
+            : null;
+
+        resultado.custo_estimado = custoDisponivel
+            ? Number(custoTotal.toFixed(2))
+            : null;
+
+        return resultado;
+    }
 }
 
 // ==========================================

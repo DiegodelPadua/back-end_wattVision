@@ -97,6 +97,28 @@ router.get(
 );
 
 // ==========================================
+// GET /api/medicoes/indicadores
+// ==========================================
+// Retorna os seis indicadores energéticos
+// utilizados no dashboard.
+//
+// Parâmetros obrigatórios:
+// inicio - Data inicial YYYY-MM-DD
+// fim    - Data final YYYY-MM-DD
+//
+// Parâmetros opcionais:
+// id_pzem
+// local
+// setor
+// equipamento
+
+router.get(
+    "/indicadores",
+    (req, res) =>
+        medicaoController.obterIndicadores(req, res)
+);
+
+// ==========================================
 // POST /api/medicoes
 // ==========================================
 // Cadastra uma leitura elétrica.

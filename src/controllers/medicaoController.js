@@ -250,6 +250,58 @@ class MedicaoController {
         }
     }
 
+        // ==========================================
+    // GET /api/medicoes/indicadores
+    // ==========================================
+    // Retorna os seis indicadores energéticos
+    // utilizados no dashboard do Watt Vision.
+    //
+    // Recebe o período e os filtros opcionais.
+    // Os cálculos são realizados pelo Service.
+
+    async obterIndicadores(req, res) {
+        try {
+
+            // Recupera os parâmetros da requisição.
+            const {
+                inicio,
+                fim,
+                id_pzem,
+                local,
+                setor,
+                equipamento
+            } = req.query;
+
+            // Encaminha o período e os filtros ao Service.
+            const resultado =
+                await medicaoService.calcularIndicadores(
+                    inicio,
+                    fim,
+                    {
+                        id_pzem,
+                        local,
+                        setor,
+                        equipamento
+                    }
+                );
+
+            // Retorna os indicadores em formato JSON.
+            return res.status(200).json({
+                sucesso: true,
+                dados: resultado
+            });
+
+        } catch (erro) {
+
+            // Utiliza o tratamento de erros existente.
+            return this.tratarErro(
+                erro,
+                res,
+                "Erro ao calcular indicadores energéticos"
+            );
+        }
+    }
+
     // ======================================
     // POST /api/medicoes
     // ======================================

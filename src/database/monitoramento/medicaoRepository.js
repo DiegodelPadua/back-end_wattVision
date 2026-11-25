@@ -281,8 +281,8 @@ class MedicaoRepository {
                 m.energia_acumulada,
                 m.frequencia,
                 m.fator_potencia
-            FROM tbl_medicao
-            ORDER BY data_hora DESC, id DESC
+                FROM tbl_medicao AS m
+                ORDER BY m.data_hora DESC, m.id DESC
             LIMIT 1
         `);
 
@@ -342,6 +342,117 @@ class MedicaoRepository {
 
         return medicoes;
     }
+
+        // ==========================================
+    // CONSULTAR MEDIÇÕES PARA INDICADORES
+    // ==========================================
+    // Retorna as medições elétricas do período,
+    // considerando os filtros do dashboard.
+    //
+    // Permite consultar um ou vários PZEMs.
+    // Os cálculos serão realizados pelo Service.
+    //
+    // Utiliza o ponto registrado na medição
+    // para preservar o histórico do sensor.
+
+    async buscarMedicoesParaIndicadores(
+        inicio,
+        fim,
+        filtros = {}
+    ) {
+
+        // Recupera os filtros opcionais.
+        const {
+            id_pzem = null,
+            local = null,
+            setor = null,
+            equipamento = null
+        } = filtros;
+
+        // Executa a consulta parametrizada.
+        const [medicoes] = await database.query(
+            `
+            SELECT
+                m.id,
+                m.id_pzem,
+                m.id_ponto_medicao,
+                m.data_hora,
+                m.tensao,
+                m.corrente,
+                m.potencia_ativa,
+                m.energia_acumulada,
+                m.frequencia,
+                m.fator_potencia,
+
+                pm.nome AS ponto_medicao,
+
+                e.id AS id_equipamento,
+                e.nome AS equipamento,
+
+                s.id AS id_setor,
+                s.nome AS setor,
+
+                l.id AS id_local,
+                l.nome AS local,
+
+                l.id_empresa
+
+            FROM tbl_medicao m
+
+            INNER JOIN tbl_pzem p
+                ON p.id = m.id_pzem
+
+            INNER JOIN tbl_ponto_medicao pm
+                ON pm.id = m.id_ponto_medicao
+
+            LEFT JOIN tbl_equipamento e
+                ON e.id = pm.id_equipamento
+
+            LEFT JOIN tbl_setor s
+                ON s.id = COALESCE(
+                    pm.id_setor,
+                    e.id_setor
+                )
+
+            LEFT JOIN tbl_local l
+                ON l.id = COALESCE(
+                    pm.id_local,
+                    s.id_local
+                )
+
+            WHERE m.data_hora >= ?
+              AND m.data_hora < DATE_ADD(
+                  ?, INTERVAL 1 DAY
+              )
+
+              AND (? IS NULL OR m.id_pzem = ?)
+              AND (? IS NULL OR l.nome = ?)
+              AND (? IS NULL OR s.nome = ?)
+              AND (? IS NULL OR e.nome = ?)
+
+            ORDER BY
+                m.id_pzem ASC,
+                m.data_hora ASC,
+                m.id ASC
+            `,
+            [
+                inicio,
+                fim,
+                id_pzem,
+                id_pzem,
+                local,
+                local,
+                setor,
+                setor,
+                equipamento,
+                equipamento
+            ]
+        );
+
+        // Retorna as medições para o Service.
+        return medicoes;
+    }
+
 }
 
 // ==========================================
