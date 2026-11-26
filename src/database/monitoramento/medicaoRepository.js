@@ -318,6 +318,10 @@ class MedicaoRepository {
             FROM tbl_medicao m
             INNER JOIN tbl_pzem p
                 ON p.id = m.id_pzem
+            INNER JOIN tbl_ponto_medicao pm_dispositivo
+                ON pm_dispositivo.id = p.id_ponto_medicao
+            INNER JOIN tbl_dispositivo_iot d
+                ON d.id = pm_dispositivo.id_dispositivo_iot
             LEFT JOIN tbl_ponto_medicao pm
                 ON pm.id = p.id_ponto_medicao
             LEFT JOIN tbl_equipamento e

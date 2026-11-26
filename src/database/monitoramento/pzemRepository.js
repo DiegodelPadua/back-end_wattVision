@@ -26,6 +26,8 @@ class PzemRepository {
             FROM tbl_pzem p
             INNER JOIN tbl_ponto_medicao pm
                 ON pm.id = p.id_ponto_medicao
+            INNER JOIN tbl_dispositivo_iot d
+                ON d.id = pm.id_dispositivo_iot
             ORDER BY p.id ASC
         `);
 
@@ -45,6 +47,8 @@ class PzemRepository {
              FROM tbl_pzem p
              INNER JOIN tbl_ponto_medicao pm
                  ON pm.id = p.id_ponto_medicao
+             INNER JOIN tbl_dispositivo_iot d
+                 ON d.id = pm.id_dispositivo_iot
              WHERE p.id = ?`,
             [id]
         );
