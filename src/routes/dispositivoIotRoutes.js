@@ -2,6 +2,12 @@
 import { Router } from "express";
 import dispositivoIotController from "../controllers/dispositivoIotController.js";
 
+// Importa a função de descoberta dos dispositivos via MQTT.
+import { listarDispositivosDetectados } from "../mqtt/medicaoSubscriber.js";
+
+// Middleware responsável pela autenticação JWT.
+import authMiddleware from "../middlewares/authMiddleware.js";
+
 // ==========================================
 // ROTAS - DISPOSITIVOS IOT
 // ==========================================
@@ -18,6 +24,30 @@ const router = Router();
 // ==========================================
 // GET /api/dispositivos-iot
 // Retorna todos os dispositivos cadastrados.
+
+// ==========================================
+// LISTAGEM DOS DISPOSITIVOS DETECTADOS
+// ==========================================
+
+// Protege a consulta dos dispositivos detectados.
+router.get("/detectados", authMiddleware, (req, res) => {
+
+    // Exige usuário autenticado pelo middleware existente.
+    if (!req.usuario) {
+        return res.status(401).json({
+            sucesso: false,
+            mensagem: "Usuário não autenticado."
+        });
+    }
+
+    const dispositivos = listarDispositivosDetectados();
+
+    return res.status(200).json({
+        sucesso: true,
+        quantidade: dispositivos.length,
+        dados: dispositivos
+    });
+});
 
 router.get("/", (req, res) =>
     dispositivoIotController.listarTodos(req, res)

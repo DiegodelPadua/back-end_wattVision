@@ -13,6 +13,34 @@ import mqttClient from "./mqttClient.js";
 // Importa as configurações MQTT.
 import mqttConfig from "../config/mqttConfig.js";
 
+// Repository responsável pelos dispositivos IoT.
+import dispositivoIotRepository from "../database/monitoramento/dispositivoIotRepository.js";
+
+
+// ==========================================
+// DISPOSITIVOS DETECTADOS VIA MQTT
+// ==========================================
+
+// Armazena temporariamente os dispositivos
+// identificados pelas mensagens MQTT.
+const dispositivosDetectados = new Map();
+
+// Retorna os dispositivos que enviaram
+// informações nos últimos 90 segundos.
+export function listarDispositivosDetectados() {
+
+    const agora = Date.now();
+
+    for (const [chave, dispositivo] of dispositivosDetectados) {
+
+        if (agora - dispositivo.ultimoContato > 90000) {
+            dispositivosDetectados.delete(chave);
+        }
+    }
+
+    return Array.from(dispositivosDetectados.values());
+}
+
 
 // ==========================================
 // ASSINATURA DO TÓPICO
@@ -74,8 +102,97 @@ mqttClient.on("message", async (topico, mensagem) => {
         // Converte o JSON recebido para objeto JavaScript.
         const medicao = JSON.parse(texto);
 
+        // ==========================================
+        // IDENTIFICAÇÃO DO DISPOSITIVO RECEBIDO
+        // ==========================================
+
+        // Disponibiliza os dados técnicos antes de
+        // tentar gravar a medição no banco de dados.
+        if (
+            typeof medicao?.mac_address === "string" &&
+            /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(medicao.mac_address) &&
+            typeof medicao.numero_serie === "string" &&
+            Number.isSafeInteger(medicao.id_pzem) &&
+            medicao.id_pzem > 0
+        ) {
+
+            const mac = medicao.mac_address.toUpperCase();
+
+            // Verifica se o dispositivo já está cadastrado
+            // e atualiza sua comunicação no banco.
+            const dispositivoCadastrado =
+                await dispositivoIotRepository.registrarComunicacao(mac);
+
+            if (dispositivoCadastrado > 0) {
+
+                // Remove o dispositivo da lista de descoberta.
+                dispositivosDetectados.delete(mac);
+
+                console.log(
+                    `[CONECTIVIDADE] Dispositivo ONLINE: ${mac}`
+                );
+
+            } else {
+
+                dispositivosDetectados.set(mac, {
+
+                    // Identificação do dispositivo.
+                    identificador: medicao.numero_serie,
+                    numero_serie: medicao.numero_serie,
+                    mac_address: mac,
+                    modelo: "ESP32-DevKitC",
+                    versao_firmware: medicao.versao_firmware,
+
+                    // Identificação informada pelo firmware.
+                    id_pzem: medicao.id_pzem,
+
+                    // Configurações de rede e MQTT.
+                    ssid: medicao.ssid,
+                    ip: medicao.ip,
+                    broker: medicao.broker,
+                    porta: medicao.porta,
+                    topico: medicao.topico,
+                    client_id: medicao.client_id,
+
+                    // Horário de recebimento pelo backend.
+                    ultimoContato: Date.now()
+                });
+
+                console.log(
+                    `[DESCOBERTA] Dispositivo detectado: ${mac}`
+                );
+
+            } // Fecha o else da descoberta.
+
+        } // Fecha o if de validação do dispositivo.
+
         console.log("[MQTT] Dados recebidos:");
         console.log(medicao);
+
+        // ==========================================
+        // VALIDAR ORIGEM DA MEDIÇÃO
+        // ==========================================
+
+        // Normaliza o MAC recebido.
+        const macRecebido = String(
+            medicao?.mac_address || ""
+        ).trim().toUpperCase();
+
+        // Verifica se o dispositivo está cadastrado.
+        const dispositivoRegistrado =
+            await dispositivoIotRepository.buscarPorMac(macRecebido);
+
+        // Impede a gravação de medições de dispositivos
+        // desconhecidos ou mensagens sem identificação.
+        if (!dispositivoRegistrado) {
+
+            console.warn(
+                "[MQTT] Medição ignorada: dispositivo não cadastrado."
+            );
+
+            return;
+        }
+
 
         // ==========================================
         // GRAVAÇÃO DA MEDIÇÃO NO BANCO

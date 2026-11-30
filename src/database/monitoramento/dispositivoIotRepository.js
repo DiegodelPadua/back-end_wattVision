@@ -250,6 +250,29 @@ class DispositivoIotRepository {
 
         return resultado.affectedRows > 0;
     }
+
+    // ==========================================
+    // ATUALIZAR COMUNICAÇÃO DO DISPOSITIVO
+    // ==========================================
+
+    // Identifica o dispositivo pelo MAC Address
+    // e atualiza seu status de comunicação.
+    async registrarComunicacao(macAddress) {
+
+        const [resultado] = await pool.query(`
+            UPDATE tbl_dispositivo_iot
+            SET
+                status = 'online',
+                wifi = 1,
+                mqtt = 1,
+                data_comunicacao = NOW()
+            WHERE mac_address = ?
+        `, [macAddress]);
+
+        // Retorna a quantidade de dispositivos encontrados.
+        return resultado.affectedRows;
+    }
+
 }
 
 export default new DispositivoIotRepository();
