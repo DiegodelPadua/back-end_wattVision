@@ -124,10 +124,20 @@ async function authMiddleware(req, res, next) {
 
         // Token inválido ou adulterado.
         if (erro.name === "JsonWebTokenError") {
-            return res.status(401).json({
-                sucesso: false,
-                mensagem: "Token de autenticação inválido."
-            });
+
+                        // Token inválido ou adulterado.
+            if (erro.name === "JsonWebTokenError") {
+
+                // Exibe o motivo da rejeição no terminal.
+                console.error("[JWT] Erro:", erro.message);
+
+                return res.status(401).json({
+                    sucesso: false,
+                    mensagem: "Token de autenticação inválido."
+                });
+
+
+            }
         }
 
         // Outros erros, incluindo falhas no banco.

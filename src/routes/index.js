@@ -11,6 +11,10 @@ import { Router } from "express";
 // de consumo e grandezas elétricas.
 import medicaoRoutes from "./medicaoRoutes.js";
 
+
+// Rotas de comandos remotos dos equipamentos.
+import comandoEquipamentoRoutes from "./comandoEquipamentoRoutes.js";
+
 // Rotas de gerenciamento dos locais
 // pertencentes às empresas cadastradas.
 import localRoutes from "./localRoutes.js";
@@ -195,6 +199,9 @@ router.use("/usuarios", usuarioRoutes);
 // AUTENTICAÇÃO DO WATT VISION
 // ==========================================
 router.use("/auth", authRoutes);
+
+// Disponibiliza os comandos remotos.
+router.use("/comandos-equipamentos", comandoEquipamentoRoutes);
 
 
 

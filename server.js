@@ -8,6 +8,9 @@ import app from "./src/app.js";
 // Inicializa a conexão MQTT do Backend com o broker
 import "./src/mqtt/medicaoSubscriber.js";
 
+// Inicializa o recebimento das confirmações de desligamento.
+import "./src/mqtt/comandoEquipamentoSubscriber.js";
+
 
 // ==========================================
 // CONFIGURAÇÃO DO SERVIDOR
