@@ -1,13 +1,12 @@
-
 import mqttClient from "./mqttClient.js";
 import pool from "../config/database.js";
 import comandoRepository from "../database/monitoramento/comandoEquipamentoRepository.js";
 
-// Tópico de confirmação de todos os dispositivos Watt Vision.
+// Tópico de confirmação dos dispositivos Watt Vision.
 const TOPICO_CONFIRMACOES =
     "wattvision/dispositivos/+/confirmacoes";
 
-// Realiza a inscrição no tópico MQTT.
+// Inscreve o backend no tópico de confirmações.
 function inscreverConfirmacoes() {
 
     mqttClient.subscribe(
@@ -30,53 +29,58 @@ function inscreverConfirmacoes() {
     );
 }
 
-// Realiza a inscrição após conexão ou reconexão.
+// Inscrição após conexão ou reconexão.
 mqttClient.on("connect", inscreverConfirmacoes);
 
-// Também contempla uma conexão já estabelecida.
 if (mqttClient.connected) {
     inscreverConfirmacoes();
 }
 
-// Recebe as confirmações enviadas pelos dispositivos.
+// Processa as confirmações recebidas.
 mqttClient.on("message", async (topico, mensagem, pacote) => {
 
-    // Identifica somente os tópicos de confirmação.
     const correspondencia = topico.match(
         /^wattvision\/dispositivos\/ESP32-([0-9A-F]{12})\/confirmacoes$/i
     );
 
-    // Ignora medições e mensagens retidas.
+    // Ignora outros tópicos e mensagens retidas.
     if (!correspondencia || pacote?.retain) {
         return;
     }
 
     try {
 
-        // Converte a mensagem MQTT em objeto.
         const dados = JSON.parse(mensagem.toString());
 
-        // Valida o formato da confirmação do firmware.
+        // Valida o identificador e o formato da confirmação.
         if (
             !dados ||
             !Number.isSafeInteger(dados.id_comando) ||
             dados.id_comando <= 0 ||
-            dados.acao !== "DESLIGAR" ||
+            !["DESLIGAR", "LIGAR"].includes(dados.acao) ||
             dados.status !== "EXECUTADO" ||
-            dados.gpio !== 5 ||
-            dados.nivel !== 0
+            dados.gpio !== 5
         ) {
             console.warn("[COMANDO] Confirmação inválida.");
             return;
         }
 
-        // Reconstrói o endereço MAC a partir do tópico.
+        // Verifica se o nível lógico corresponde à ação.
+        const nivelEsperado =
+            dados.acao === "DESLIGAR" ? 0 : 1;
+
+        if (dados.nivel !== nivelEsperado) {
+            console.warn("[COMANDO] Nível lógico inválido.");
+            return;
+        }
+
+        // Reconstrói o endereço MAC.
         const mac = correspondencia[1]
             .match(/.{2}/g)
             .join(":")
             .toUpperCase();
 
-        // Identifica o dispositivo cadastrado no banco.
+        // Identifica o dispositivo cadastrado.
         const [dispositivos] = await pool.execute(
             `SELECT id
              FROM tbl_dispositivo_iot
@@ -84,27 +88,37 @@ mqttClient.on("message", async (topico, mensagem, pacote) => {
             [mac]
         );
 
-        // Ignora dispositivos não identificados.
         if (dispositivos.length !== 1) {
             return;
         }
 
-        // Atualiza somente comandos pendentes
-        // vinculados ao dispositivo correspondente.
-        const atualizado = await comandoRepository.confirmar(
+        // Confirma somente comandos pendentes,
+        // associados ao dispositivo e à ação correta.
+        const [resultado] = await pool.execute(`
+            UPDATE tbl_comando_equipamento
+            SET status = 'Confirmado',
+                data_confirmacao = NOW()
+            WHERE id = ?
+              AND id_dispositivo_iot = ?
+              AND acao = ?
+              AND status = 'Pendente'
+        `, [
             dados.id_comando,
-            dispositivos[0].id
-        );
+            dispositivos[0].id,
+            dados.acao
+        ]);
 
-        // Registra a confirmação no terminal.
-        if (atualizado > 0) {
+        // Exibe a confirmação lógica no terminal.
+        if (resultado.affectedRows > 0) {
 
             console.log(
-                `[COMANDO] Comando ${dados.id_comando} confirmado.`
+                `[COMANDO] ${dados.acao}:${dados.id_comando} confirmado.`
             );
 
             console.log(
-                `[COMANDO] ESP32: ${mac} | GPIO 5: LOW`
+                `[COMANDO] ESP32: ${mac} | GPIO 5: ${
+                    dados.nivel === 1 ? "HIGH" : "LOW"
+                }`
             );
         }
 

@@ -89,20 +89,63 @@ class AlertaRepository {
     // ======================================
     // POST - REGISTRAR ALERTA
     // ======================================
+    // ======================================
+    // POST - REGISTRAR ALERTA
+    // ======================================
     async criar(dados) {
+
+        // Verifica se já existe um alerta aberto
+        // para o mesmo limite, dispositivo e ponto.
+        if (
+            dados.id_limite != null &&
+            dados.id_dispositivo_iot != null &&
+            dados.id_medicao != null
+        ) {
+
+            const [existentes] = await database.query(`
+            SELECT a.id
+            FROM tbl_alerta a
+
+            INNER JOIN tbl_medicao m
+                ON m.id = a.id_medicao
+
+            INNER JOIN tbl_medicao nova
+                ON nova.id = ?
+
+            WHERE a.id_limite = ?
+              AND a.id_dispositivo_iot = ?
+              AND m.id_ponto_medicao = nova.id_ponto_medicao
+              AND m.id_pzem = nova.id_pzem
+              AND a.status IN ('ativo', 'reconhecido')
+
+            ORDER BY a.id DESC
+            LIMIT 1
+        `, [
+                dados.id_medicao,
+                dados.id_limite,
+                dados.id_dispositivo_iot
+            ]);
+
+            // Reutiliza o alerta existente.
+            if (existentes.length > 0) {
+                return existentes[0].id;
+            }
+        }
+
+        // Registra um novo alerta quando necessário.
         const [resultado] = await database.query(
             `INSERT INTO tbl_alerta (
-                id_tipo_alerta,
-                id_limite,
-                id_dispositivo_iot,
-                id_medicao,
-                valor_detectado,
-                valor_limite,
-                severidade,
-                mensagem,
-                data_hora,
-                status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'ativo')`,
+            id_tipo_alerta,
+            id_limite,
+            id_dispositivo_iot,
+            id_medicao,
+            valor_detectado,
+            valor_limite,
+            severidade,
+            mensagem,
+            data_hora,
+            status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'ativo')`,
             [
                 dados.id_tipo_alerta,
                 dados.id_limite,

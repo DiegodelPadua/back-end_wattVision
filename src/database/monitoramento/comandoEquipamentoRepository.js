@@ -5,28 +5,51 @@ import pool from "../../config/database.js";
 class ComandoEquipamentoRepository {
 
     // Cria um comando com status inicial Pendente.
+    // Registra comandos de desligamento ou religamento.
     async criar(dados) {
 
-        const sql = `
-            INSERT INTO tbl_comando_equipamento (
-                id_equipamento,
-                id_dispositivo_iot,
-                id_usuario,
-                id_alerta,
-                acao,
-                status
-            )
-            VALUES (?, ?, ?, ?, 'DESLIGAR', 'Pendente')
-        `;
+        // Mantém DESLIGAR como ação padrão para compatibilidade.
+        const acao = dados.acao ?? "DESLIGAR";
 
-        const [resultado] = await pool.execute(sql, [
+        // Valida a ação solicitada.
+        if (!["DESLIGAR", "LIGAR"].includes(acao)) {
+            throw new Error("Ação de comando inválida.");
+        }
+
+        const [resultado] = await pool.execute(`
+        INSERT INTO tbl_comando_equipamento (
+            id_equipamento,
+            id_dispositivo_iot,
+            id_usuario,
+            id_alerta,
+            acao,
+            status
+        )
+        VALUES (?, ?, ?, ?, ?, 'Pendente')
+    `, [
             dados.id_equipamento,
             dados.id_dispositivo_iot,
             dados.id_usuario,
-            dados.id_alerta ?? null
+            dados.id_alerta ?? null,
+            acao
         ]);
 
+
         return resultado.insertId;
+    }
+
+    // Busca o último comando registrado para o equipamento.
+    async buscarUltimoComando(idEquipamento) {
+
+        const [registros] = await pool.execute(`
+        SELECT *
+        FROM tbl_comando_equipamento
+        WHERE id_equipamento = ?
+        ORDER BY id DESC
+        LIMIT 1
+    `, [idEquipamento]);
+
+        return registros[0] ?? null;
     }
 
     // Busca um comando pelo seu identificador.

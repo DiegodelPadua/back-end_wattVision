@@ -1,22 +1,33 @@
-
 import { Router } from "express";
-import comandoEquipamentoController from "../controllers/comandoEquipamentoController.js";
-import authMiddleware from "../middlewares/authMiddleware.js";
 
-// Inicializa o roteador de comandos.
+import comandoEquipamentoController
+    from "../controllers/comandoEquipamentoController.js";
+
+import authMiddleware
+    from "../middlewares/authMiddleware.js";
+
 const router = Router();
 
-// ==========================================
-// DESLIGAMENTO REMOTO DE EQUIPAMENTO
-// ==========================================
-
-// Exige autenticação do usuário.
-// A permissão de administrador é validada no Service.
+// Solicita o desligamento remoto.
 router.post(
     "/:id/desligar",
     authMiddleware,
     comandoEquipamentoController.desligar
 );
 
-// Exporta as rotas para o roteador principal.
+// Solicita autorização de religamento.
+router.post(
+    "/:id/religar",
+    authMiddleware,
+    comandoEquipamentoController.religar
+);
+
+// Consulta a disponibilidade do religamento.
+router.get(
+    "/:id/religamento",
+    authMiddleware,
+    comandoEquipamentoController.consultarReligamento
+);
+
+// Exporta as rotas.
 export default router;
